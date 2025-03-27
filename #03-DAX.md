@@ -1,0 +1,51 @@
+# Norma de Boas Práticas para DAX no Power BI
+
+## 1. Objetivo
+Esta norma estabelece diretrizes para garantir **clareza, eficiência e desempenho** na escrita de fórmulas DAX no Power BI.
+
+## 2. Nomeação de Medidas
+- [x] Nomear medidas de forma descritiva e intuitiva.
+- [x] Utilizar o formato `Verbo_Objeto` para facilitar a compreensão. Exemplo:
+  - `Total_Vendas`
+  - `Media_Desconto`
+  - `Qtd_ClientesAtivos`
+- [x] Evitar abreviações excessivas que possam dificultar o entendimento.
+- [x] Criar **pastas de medidas** para organizar o modelo e facilitar a navegação.
+
+## 3. Boas Práticas na Escrita de Cálculos DAX
+### 3.1. Estruturação do Código
+- [x] Quebrar linhas e utilizar indentação para melhorar a legibilidade.
+- [x] Utilizar variáveis (`VAR`) para armazenar valores intermediários e evitar repetição de cálculos.
+- [x] Sempre nomear as variáveis de forma clara e descritiva.
+- [x] Exemplo de código bem estruturado:
+  ```DAX
+  Total_Vendas :=
+      VAR VendasFiltradas = 
+          FILTER( Sales, Sales[Data] >= DATE(2024, 1, 1) )
+      VAR Total = SUMX( VendasFiltradas, Sales[Valor] )
+      RETURN Total
+  ```
+
+### 3.2. Uso de Funções
+- [x] Priorizar funções iteradoras (`SUMX`, `AVERAGEX`) em vez de cálculos de agregação simples quando precisar de filtros adicionais.
+- [x] Evitar `CALCULATE` desnecessário quando a medida não requer alteração de contexto.
+- [x] Sempre testar medidas no **DAX Studio** para analisar seu impacto no desempenho.
+- [x] Usar `DIVIDE` em vez de divisão direta (`/`) para evitar erros de divisão por zero.
+
+### 3.3. Contexto de Avaliação
+- [x] Compreender a diferença entre **contexto de linha** e **contexto de filtro**.
+- [x] Utilizar `HASONEVALUE` ou `SELECTEDVALUE` ao trabalhar com filtros para evitar erros inesperados.
+- [x] Sempre validar o comportamento da medida em diferentes cenários.
+
+## 4. Otimização de Desempenho
+- [x] Evitar o uso excessivo de `FILTER` dentro de `CALCULATE` quando filtros simples forem suficientes.
+- [x] Reduzir o uso de `ALL` e `REMOVEFILTERS` para evitar perda de contexto desnecessária.
+- [x] Testar sempre medidas no **Performance Analyzer** do Power BI para identificar gargalos.
+- [x] Preferir colunas numéricas em filtros e comparações, pois textos podem impactar o desempenho.
+
+## 5. Considerações Finais
+- [x] A escrita clara e organizada de DAX melhora a colaboração entre analistas e facilita a manutenção do modelo.
+- [x] Revisar periodicamente medidas complexas para garantir a eficiência.
+- [x] Seguir um padrão de nomenclatura e organização facilita a escalabilidade do projeto.
+```
+
