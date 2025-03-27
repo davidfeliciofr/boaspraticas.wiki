@@ -1,3 +1,5 @@
+## Norma de Boas Práticas para Importação e Nomenclatura de Consultas no Power BI 
+
 ## 1. Objetivo
 Esta norma visa estabelecer diretrizes para padronização da importação de dados e nomenclatura de consultas no Power BI, garantindo organização, legibilidade e eficiência no desenvolvimento de relatórios e dashboards.
 
