@@ -1,4 +1,3 @@
-```markdown
 # Norma de Boas Práticas para DAX no Power BI
 
 ## 1. Objetivo
