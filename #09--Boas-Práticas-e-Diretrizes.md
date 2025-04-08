@@ -36,7 +36,7 @@
 - Ferramentas como **Tabular Editor**, **BRAVO**, **DAX Studio** e **Power BI Helper** possuem integração com o DAX Formatter.
 
 📌 *Exemplo visual de uso da ferramenta:*
-> `image.png` (inserir imagem no repositório, se houver)
+> `https://www.google.com/url?sa=i&url=https%3A%2F%2Fpbivisuals.com%2F2021%2F03%2F22%2Fpower-bi-dax-formatter-tool-by-sqlbi%2F&psig=AOvVaw03vOK9LEY-UqTmraWQm2cm&ust=1744204428465000&source=images&cd=vfe&opi=89978449&ved=0CBQQjRxqFwoTCPDjrP3ByIwDFQAAAAAdAAAAABAY` (inserir imagem no repositório, se houver)
 
 ---
 
