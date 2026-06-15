@@ -2,43 +2,49 @@
 
 ## Visão Geral
 
-Este documento define as boas práticas para desenvolvimento de medidas DAX em Semantic Models do Power BI.
+Este documento define as boas práticas para desenvolvimento de expressões DAX em Semantic Models do Power BI.
 
 Os principais objetivos são:
 
-- Melhorar a performance das consultas
+- Melhorar performance de consultas
 - Reduzir uso de CPU e memória
-- Aumentar legibilidade e manutenibilidade
 - Garantir consistência das regras de negócio
-- Facilitar debugging e otimização
+- Facilitar manutenção
+- Simplificar debugging e profiling
+
+DAX deve ser tratado como uma linguagem analítica orientada a contexto, executada sobre uma engine colunar altamente otimizada (VertiPaq).
 
 ---
 
 # 1. Princípios Fundamentais
 
+---
+
 ## 1.1 Modelagem Primeiro, DAX Depois
 
-A primeira regra da otimização de DAX é:
+A primeira regra da otimização em DAX é:
 
 > Uma modelagem ruim não é corrigida com um DAX bom.
 
-Antes de otimizar qualquer medida, valide:
+Antes de otimizar uma medida, valide:
 
-- Conformidade com Star Schema
-- Direção dos relacionamentos
+- Star Schema
 - Cardinalidade
 - Granularidade da fato
+- Direção dos relacionamentos
 - Tipagem das colunas
+- Volume de dados
 
-Problemas comuns de modelagem que causam lentidão:
+Problemas de modelagem que degradam performance:
 
 - Relacionamentos muitos-para-muitos
 - Filtros bidirecionais
-- Colunas texto de alta cardinalidade
 - Relacionamentos fato ↔ fato
+- Strings em joins
+- Colunas de alta cardinalidade
 - Grain incorreto
 
-Ordem de prioridade para otimização:
+Prioridade de otimização:
 
 1. Corrigir modelagem  
 2. Corrigir ETL  
@@ -46,29 +52,34 @@ Ordem de prioridade para otimização:
 
 ---
 
-## 1.2 Preferir Medidas em vez de Colunas Calculadas
+## 1.2 Preferir Measures em vez de Calculated Columns
 
-Regras de negócio devem, preferencialmente, ser implementadas como medidas.
+Sempre que possível, regras de negócio devem ser implementadas em medidas.
 
 Ordem recomendada:
 
-1. Medida DAX (preferencial)
-2. Transformação no Power Query / Dataflow
-3. Coluna Calculada (somente quando necessário)
+1. Measure  
+2. Power Query / Dataflow  
+3. Calculated Column  
 
 Colunas calculadas:
 
-- Aumentam o tamanho do modelo
-- Consomem memória
-- Aumentam o tempo de refresh
+- aumentam memória
+- pioram compressão
+- aumentam tempo de refresh
 
-Medidas são calculadas em tempo de consulta e geralmente são mais flexíveis.
+Use Calculated Columns apenas quando necessário para:
+
+- sorting
+- classificação persistente
+- relacionamento
+- row logic estática
 
 ---
 
-## 1.3 Utilizar Measure Branching
+## 1.3 Use Measure Branching
 
-Sempre construa medidas complexas sobre medidas base reutilizáveis.
+Construa medidas complexas a partir de medidas base.
 
 Exemplo:
 
@@ -95,50 +106,48 @@ DIVIDE (
 
 Benefícios:
 
-- Reuso
-- Melhor manutenção
-- Debug facilitado
-- Melhor aproveitamento de cache
+- reuso
+- cache
+- manutenção
+- legibilidade
 
 ---
 
 # 2. Entendendo a Engine do DAX
 
-Entender a engine do DAX é essencial para otimização.
-
-O Power BI executa DAX usando duas engines:
+O Power BI executa DAX usando duas engines.
 
 ---
 
 ## 2.1 Storage Engine (SE)
 
-A Storage Engine é otimizada para:
+Responsável por:
 
-- Scans
-- Agregações
-- Group By
-- Joins
-- Filtros em grandes volumes
+- scans
+- joins
+- agregações
+- group by
+- filtros
 
-Exemplo rápido:
+Exemplo eficiente:
 
 ```DAX
 SUM ( fSales[Amount] )
 ```
 
-Operações da Storage Engine são altamente otimizadas.
+A Storage Engine é altamente otimizada.
 
 ---
 
 ## 2.2 Formula Engine (FE)
 
-A Formula Engine processa:
+Responsável por:
 
-- Iteradores
-- Lógicas complexas
-- Context transition
-- Condições aninhadas
-- Avaliações linha a linha
+- iteradores
+- lógica condicional
+- context transition
+- avaliações row-by-row
+- manipulação de tabelas virtuais
 
 Exemplo custoso:
 
@@ -155,20 +164,19 @@ A Formula Engine é intensiva em CPU.
 
 ## 2.3 Objetivo da Otimização
 
-O objetivo é:
+Objetivo principal:
 
-- Empurrar o máximo de processamento para a Storage Engine
-- Minimizar trabalho na Formula Engine
-
----
-
-# 3. Escrita Eficiente de Medidas
+> Maximizar trabalho na Storage Engine e minimizar trabalho na Formula Engine.
 
 ---
 
-## 3.1 Utilizar Variáveis (`VAR`)
+# 3. Escrita de Measures
 
-Medidas com múltiplas etapas lógicas devem usar variáveis.
+---
+
+## 3.1 Utilizar VAR
+
+Medidas com múltiplas etapas devem usar variáveis.
 
 Ruim:
 
@@ -184,26 +192,23 @@ Melhor:
 
 ```DAX
 Margin % =
-VAR Revenue =
-    [Revenue]
-VAR Cost =
-    [Cost]
-VAR Margin =
-    Revenue - Cost
+VAR Revenue = [Revenue]
+VAR Cost = [Cost]
+VAR Margin = Revenue - Cost
 RETURN
     DIVIDE ( Margin, Revenue )
 ```
 
 Benefícios:
 
-- Legibilidade
-- Reutilização
-- Debug
-- Menos reavaliações
+- legibilidade
+- reuso
+- debug
+- menos reavaliação
 
 ---
 
-## 3.2 Sempre Usar DIVIDE()
+## 3.2 Sempre Preferir DIVIDE
 
 Evitar:
 
@@ -219,105 +224,59 @@ DIVIDE ( [A], [B] )
 
 Benefícios:
 
-- Trata divisão por zero
-- Melhor tratamento de blanks
-- Mais seguro
+- trata divisão por zero
+- trata blanks
+- evita erros
 
 ---
 
-## 3.3 Minimizar IF Aninhado
+## 3.3 Uso de IF — Cuidados
 
-Ruim:
+A função `IF()` não é problemática por si só.
+
+O problema surge quando:
+
+- o teste lógico é complexo
+- os branches são pesados
+- está dentro de iteradores grandes
+- há múltiplos IFs aninhados
+
+---
+
+### IF Simples
+
+Aceitável:
 
 ```DAX
+Commission Rate =
 IF (
-    Condition1,
-    Result1,
-    IF (
-        Condition2,
-        Result2,
-        Result3
-    )
-)
-```
-
-Condições aninhadas podem aumentar custo da Formula Engine.
-
-Preferir:
-
-- Variáveis
-- SWITCH
-- Lógica simplificada
-
-Exemplo:
-
-```DAX
-SWITCH (
-    TRUE(),
-    Condition1, Result1,
-    Condition2, Result2,
-    Result3
+    [Revenue] > 1000,
+    0.10,
+    0.05
 )
 ```
 
 ---
 
-## 3.4 Evitar Repetição de Medidas
+### IF com Branches Custosos
 
-Ruim:
+Cuidado:
 
 ```DAX
 IF (
     [Revenue] > 1000,
-    [Revenue] * 0.1,
-    [Revenue] * 0.05
+    [Complex Measure A],
+    [Complex Measure B]
 )
 ```
 
-Melhor:
-
-```DAX
-VAR Revenue =
-    [Revenue]
-RETURN
-    IF (
-        Revenue > 1000,
-        Revenue * 0.1,
-        Revenue * 0.05
-    )
-```
+Dependendo do plano de execução, ambos os branches podem gerar custo significativo.
 
 ---
 
-# 4. Iteradores
+### IF em Iteradores
 
-Iteradores não são necessariamente ruins.
-
-O problema é:
-
-> Iterar grandes tabelas fato com expressões complexas.
-
----
-
-## 4.1 Iteração Aceitável
-
-Bom:
-
-```DAX
-SUMX (
-    VALUES ( dProduto[ProductKey] ),
-    [Revenue]
-)
-```
-
-Motivo:
-- Poucas linhas (dimensão)
-
----
-
-## 4.2 Iteração Custosa
-
-Ruim:
+Cenário crítico:
 
 ```DAX
 SUMX (
@@ -329,12 +288,66 @@ SUMX (
 )
 ```
 
-Motivo:
-- Itera toda a fato
+Aqui a lógica condicional é avaliada para cada linha da fato.
 
 ---
 
-## 4.3 Preferir Agregadores Simples
+### Regra Prática
+
+`IF` é adequado para:
+
+- thresholds
+- classificações
+- tratamento de blanks
+
+Princípio:
+
+> O problema não é o IF em si, mas o custo computacional das expressões avaliadas dentro dele.
+
+---
+
+# 4. Iteradores
+
+Iteradores não são ruins por definição.
+
+Problema real:
+
+> Iterar fatos grandes com lógica complexa.
+
+---
+
+## 4.1 Iteração Aceitável
+
+```DAX
+SUMX (
+    VALUES ( dProduto[ProductKey] ),
+    [Revenue]
+)
+```
+
+Aceitável porque:
+- dimensão pequena
+
+---
+
+## 4.2 Iteração Custosa
+
+```DAX
+SUMX (
+    fSales,
+    IF (
+        fSales[Discount] > 0,
+        fSales[Revenue]
+    )
+)
+```
+
+Custoso porque:
+- percorre toda a fato
+
+---
+
+## 4.3 Preferir Aggregators
 
 Evitar:
 
@@ -377,17 +390,15 @@ CALCULATE (
 )
 ```
 
-Filtros diretos costumam ser mais rápidos.
-
 ---
 
-## 5.2 Usar FILTER Apenas Quando Necessário
+## 5.2 Usar FILTER Quando Necessário
 
 FILTER é indicado para:
 
 - múltiplas condições
 - comparações com measures
-- lógica linha a linha
+- lógica row-by-row
 
 Exemplo:
 
@@ -403,13 +414,123 @@ CALCULATE (
 
 ---
 
-# 6. Contexto de Filtro
+## 5.3 Uso Correto de ALL e REMOVEFILTERS
+
+As funções `ALL()` e `REMOVEFILTERS()` removem filtros.
+
+Uso incorreto pode:
+
+- remover filtros demais
+- gerar totais incorretos
+- aumentar cardinalidade
+- degradar performance
+
+---
+
+### Regra Principal
+
+> Remova filtros apenas das colunas necessárias.
+
+---
+
+### Evitar ALL em Tabela Inteira
+
+Ruim:
+
+```DAX
+CALCULATE (
+    [Revenue],
+    ALL ( dProduct )
+)
+```
+
+Isso remove filtros de:
+
+- Product
+- Category
+- Brand
+- Segment
+
+---
+
+### Preferir ALL em Colunas
+
+Melhor:
+
+```DAX
+CALCULATE (
+    [Revenue],
+    ALL ( dProduct[Product] )
+)
+```
+
+Remove apenas Product.
+
+Mantém:
+
+- Category
+- Brand
+- Segment
+
+---
+
+### Quando ALL(Tabela) é Adequado
+
+Use quando quiser ignorar totalmente a dimensão.
+
+Exemplo:
+
+```DAX
+CALCULATE (
+    [Revenue],
+    ALL ( dProduct ),
+    ALL ( dCustomer )
+)
+```
+
+---
+
+### ALL vs REMOVEFILTERS
+
+Exemplo:
+
+```DAX
+ALL ( dProduct[Product] )
+```
+
+Equivalente:
+
+```DAX
+REMOVEFILTERS ( dProduct[Product] )
+```
+
+Preferência:
+
+- REMOVEFILTERS → semântica mais clara
+- ALL → padrão clássico
+
+---
+
+### Regra de Ouro
+
+Antes de usar `ALL`, pergunte:
+
+1. Preciso remover a tabela inteira?
+2. Ou apenas a coluna usada?
+
+Princípio:
+
+> Prefira ALL(Coluna) em vez de ALL(Tabela) sempre que possível.
+
+---
+
+# 6. Filter Context
 
 Entender Filter Context é obrigatório.
 
 ---
 
-## 6.1 Respeitar Contexto Existente
+## 6.1 Respeitar Contexto Atual
 
 Exemplo:
 
@@ -418,36 +539,58 @@ Total Revenue =
 SUM ( fSales[RevenueAmount] )
 ```
 
-O visual já aplica contexto automaticamente.
+O contexto do visual já aplica filtros.
 
 ---
 
-## 6.2 Usar CALCULATE para Alterar Contexto
+## 6.2 Alterar Contexto com CALCULATE
 
 Exemplo:
 
 ```DAX
 Revenue LY =
 CALCULATE (
-    [Total Revenue],
+    [Revenue],
     SAMEPERIODLASTYEAR ( dCalendario[Date] )
 )
 ```
 
-Use CALCULATE apenas quando precisar alterar contexto.
+---
+
+# 7. Context Transition
+
+Context Transition ocorre quando:
+
+- existe Row Context
+- CALCULATE converte Row Context em Filter Context
+
+Exemplo:
+
+```DAX
+SUMX (
+    dCustomer,
+    CALCULATE ( [Revenue] )
+)
+```
+
+Uso incorreto pode gerar:
+
+- resultados errados
+- lentidão
+- debugging difícil
 
 ---
 
-# 7. Inteligência Temporal
+# 8. Inteligência Temporal
 
-Toda medida temporal deve usar a tabela calendário oficial.
+Toda measure temporal deve usar a tabela calendário oficial.
 
 Requisitos:
 
-- Intervalo contínuo de datas
-- Tabela marcada como Date Table
-- Datas únicas
-- Relacionamento ativo com a fato
+- datas contínuas
+- datas únicas
+- Date Table
+- relacionamento ativo
 
 Exemplo:
 
@@ -459,29 +602,30 @@ TOTALYTD (
 )
 ```
 
-Nunca usar diretamente datas da fato nos visuais.
+---
+
+# 9. Funções Avançadas
 
 ---
 
-# 8. Funções Avançadas
+## 9.1 ALLSELECTED
 
----
-
-## 8.1 ALLSELECTED
-
-Usar com cautela.
+Usar com extremo cuidado.
 
 Indicado para:
 
-- totais visuais
-- percentual do total filtrado
-- ranking dentro de slicers
+- visual totals
+- percentuais relativos ao contexto selecionado
+- rankings dinâmicos
 
-Uso incorreto pode gerar totais inesperados.
+Uso incorreto pode gerar:
+
+- totais inconsistentes
+- contexto inesperado
 
 ---
 
-## 8.2 VALUES vs DISTINCT
+## 9.2 VALUES vs DISTINCT
 
 Preferir:
 
@@ -489,40 +633,25 @@ Preferir:
 VALUES ( dCustomer[CustomerKey] )
 ```
 
-Em vez de:
-
-```DAX
-DISTINCT ( dCustomer[CustomerKey] )
-```
-
-VALUES preserva blank rows e reflete melhor o comportamento do modelo.
+VALUES preserva blank row.
 
 ---
 
-## 8.3 TREATAS
+## 9.3 TREATAS
 
 Usar somente quando relacionamento físico não for viável.
 
-Ordem preferencial:
+Prioridade:
 
 1. Relacionamento físico  
 2. Bridge table  
 3. TREATAS  
 
-Exemplo:
-
-```DAX
-TREATAS (
-    VALUES ( TableA[CustomerID] ),
-    TableB[CustomerID]
-)
-```
-
 ---
 
-# 9. Tratamento de Blanks
+# 10. Tratamento de Blanks
 
-Evite forçar zero em todo lugar.
+Evite forçar zero sem necessidade.
 
 Ruim:
 
@@ -530,15 +659,13 @@ Ruim:
 COALESCE ( [Revenue], 0 )
 ```
 
-Use apenas quando o negócio exigir exibição de zero.
-
-Preferir preservar BLANK quando possível.
+Prefira preservar BLANK quando possível.
 
 ---
 
-# 10. Padrão de Nomenclatura
+# 11. Nomenclatura
 
-As medidas devem ter nomes claros e em inglês.
+Measures devem ter nomes claros.
 
 Bom:
 
@@ -546,22 +673,20 @@ Bom:
 - Gross Margin %
 - Revenue LY
 - Revenue YTD
-- Revenue vs Target %
 
 Ruim:
 
 - Measure1
 - Calc
 - Test
-- Total
 
 ---
 
-# 11. Debugging e Profiling
+# 12. Debugging e Profiling
 
-Medidas críticas devem ser analisadas antes de produção.
+Antes de PRD, analisar performance.
 
-Ferramentas recomendadas:
+---
 
 ## DAX Studio
 
@@ -569,8 +694,8 @@ Usar para:
 
 - Server Timings
 - Query Plan
-- FE vs SE
 - xmSQL
+- FE vs SE
 
 ---
 
@@ -579,7 +704,7 @@ Usar para:
 Usar para:
 
 - identificar visuais lentos
-- medir tempo de query
+- medir query time
 
 ---
 
@@ -587,10 +712,10 @@ Usar para:
 
 Usar para:
 
-- Best Practice Analyzer
-- metadados
+- BPA
 - scripting
-- Calculation Groups
+- metadata
+- calculation groups
 
 ---
 
@@ -598,57 +723,56 @@ Usar para:
 
 Usar para:
 
-- análise do modelo
-- formatação DAX
-- análise de memória
+- memory analysis
+- model inspection
+- DAX formatting
 
 ---
 
-# 12. Anti-Patterns Comuns
+# 13. Anti-Patterns
 
 Evitar:
 
-- Relacionamentos fato ↔ fato
-- Muitas colunas calculadas
-- Filtros bidirecionais
-- Iteração sobre fatos grandes
-- Uso excessivo de ALLSELECTED
-- IF aninhado complexo
+- Fact ↔ Fact
+- Many-to-many desnecessário
+- Bidirectional filters
+- ALL em excesso
+- IF complexo em fatos grandes
 - CALCULATE desnecessário
-- Joins com string
-- Measures sem padrão de nomenclatura
+- Iteradores pesados
+- Joins por string
 
 ---
 
-# 13. Checklist de Validação
+# 14. Checklist de Validação
 
-Antes de publicar uma medida, validar:
+Antes de publicar:
 
 ## Lógica
-- A regra de negócio está correta?
-- O contexto está correto?
+- regra correta?
+- contexto correto?
 
 ## Performance
-- Existe iteração desnecessária?
-- A Storage Engine pode fazer mais trabalho?
+- há iteração desnecessária?
+- SE pode fazer mais?
 
 ## Manutenção
-- O nome está claro?
-- Foram usadas variáveis?
+- nome claro?
+- usa VAR?
 
 ## Modelagem
-- O DAX está compensando modelagem ruim?
+- DAX compensa modelagem ruim?
 
 ---
 
-# 14. Regra de Ouro
+# 15. Regra de Ouro
 
-Antes de otimizar DAX, sempre pergunte:
+Antes de otimizar DAX, pergunte:
 
 1. O modelo está correto?
 2. Os relacionamentos estão corretos?
 3. O grain está correto?
-4. Esse cálculo realmente precisa estar em DAX?
+4. Esse cálculo precisa estar em DAX?
 
 Princípio final:
 
